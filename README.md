@@ -1,154 +1,68 @@
-# 🔄 Recursive Language Models (RLMs) — Convergence Research
+# RLMs: what happens when an LLM keeps refining its own answer?
 
-> **Adaptive Convergence Detection, Intervention Strategies & Auto-Optimization for Self-Correcting LLM Pipelines**
+Ask a model a question, then ask it to improve its answer, again and again. Does the answer settle? And if it does, is it any good?
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+I ran this loop on GPT-2 and on GPT-OSS 20B (through Ollama) and measured how much each answer changed from the one before.
 
-## 📖 Overview
+## What I found
 
-This project investigates **Recursive Language Models (RLMs)** — systems where an LLM iteratively refines its own output until convergence is achieved. We built a complete research pipeline spanning 5 phases, from naive baseline loops to a publication-ready, self-improving architecture.
+**Settling is not the same as being right.** GPT-2 was asked what year World War II ended:
 
-### Key Question
-> *When an LLM is asked to recursively improve its own answer, does it actually converge — or does it degrade, oscillate, or loop?*
+| Round | Answer | Similarity to the previous round |
+|---|---|---|
+| 1 | "It was in 1943." | – |
+| 2 | "The Germans were already in the zone of attack…" | 0.496 |
+| 3 | exactly the same text as round 2 | **1.000**, so the detector says "converged" |
 
-### Key Finding
-Base models (GPT-2) and even large instruction-tuned models (GPT-OSS 20B) **fail to naturally converge**. They either regurgitate formatting, hallucinate, or oscillate between different structures. Our **Adaptive Detection + Intervention framework** solves this by statistically monitoring the recursion and dynamically altering prompts in real-time.
+The answer was wrong, then drifted off the question, then stopped changing. A check that only looks at similarity calls that a success. The full run is in [`results_utf8.txt`](results_utf8.txt).
 
----
+**A stricter check changes the verdict.** With a simple cut-off of 0.85 between two rounds, GPT-2 "converged" on all 4 prompts. The later detector also looks at keyword stability, variance and oscillation, and found no convergence on any of its 3 prompts ([`convergence_results.txt`](convergence_results.txt)). The two runs used different prompts, so this is a hint and not a controlled comparison.
 
-## 🏗️ Architecture
+## Failure modes I saw
 
-```
-User Prompt → LLM Generation → Advanced Detector → Intervention Engine → Final Output
-                    ↑                                      |
-                    └──────────────────────────────────────┘
-                         (Recursive refinement loop)
-```
+- **Repetition:** the model repeats the prompt or its own text instead of improving it.
+- **Drift:** the answer slowly leaves the question.
+- **Oscillation:** the answer switches between different structures.
 
-**Detection Metrics:** Semantic Similarity, Keyword Stability (Jaccard), Oscillation Score, Variance Stationarity  
-**Intervention Strategies:** Adaptive Depth Control, Dynamic Prompt Modification, Diversity Injection, Error Correction
+## How it works
 
----
+1. **Generate** an answer, then ask the model to improve it.
+2. **Measure** each round: semantic similarity (`all-MiniLM-L6-v2`), keyword overlap, oscillation and variance.
+3. **Intervene** when the loop looks stuck: stop early, change the prompt, add diversity, or ask for error correction.
 
-## 📂 Project Structure
+## Limits
 
-| File | Description |
-|:-----|:------------|
-| `rlm.py` | Phase 1 — Basic RLM with GPT-2 and cosine similarity convergence |
-| `rlm_convergence.py` | Phase 1.5 — Enhanced reflective prompt loop |
-| `convergence_log.py` | Data structures for experiment logging |
-| `rlm_ollama.py` | Phase 2 — Ollama API integration for GPT-OSS 20B testing |
-| `rlm_advanced_detection.py` | Phase 2.5 — Advanced statistical convergence detection |
-| `convergence_detector.py` | Standalone advanced detector with smart stopping |
-| `phase3_interventions.py` | Phase 3 — Intervention-aware RLM with baseline comparison |
-| `phase4_validation.py` | Phase 4 — Grid-search auto-tuner, robustness stress-tests |
-| `phase5_advanced_research.py` | Phase 5 — Meta-learning, ensemble voting, scalability analysis |
-| `phase4_results.json` | Optimized deployment configuration and benchmark data |
-| `phase5_research_results.json` | Meta-learning outcomes and scalability projections |
+- **There is no evidence yet that the interventions help.** The only comparison with a plain loop is 3 prompts on GPT-2 ([`phase3_results.txt`](phase3_results.txt)).
+- **The GPT-OSS 20B runs are not reliable.** About half of the saved outputs are empty, which gives a similarity of 0 for reasons that have nothing to do with convergence.
+- **The runs are small:** 3 or 4 prompts each, with no score for whether an answer is correct.
+- **`phase5_research_results.json` is not experiment data.** It comes from sample inputs written in the code, to try out the reporting functions.
 
----
+## Run it
 
-## 🚀 Quick Start
-
-### Prerequisites
 ```bash
-pip install torch transformers sentence-transformers scikit-learn numpy scipy
+git clone https://github.com/Soum-Code/RLMs.git
+cd RLMs
+pip install -r requirements.txt
+
+python rlm.py                    # the basic loop on GPT-2
+python convergence_detector.py   # the stricter detector
+python phase3_interventions.py   # plain loop against interventions
 ```
 
-### Run the Full Pipeline
-```bash
-# Phase 1: Baseline convergence testing
-python rlm.py
+For GPT-OSS 20B, start [Ollama](https://ollama.com), run `ollama pull gpt-oss:20b`, then `python rlm_ollama.py`.
 
-# Phase 3: Baseline vs Intervention comparison
-python phase3_interventions.py
+## Files
 
-# Phase 4: Auto-tuning and validation
-python phase4_validation.py
+| File | What it does |
+|---|---|
+| `rlm.py`, `rlm_convergence.py` | The basic loop, and one with reflective prompts |
+| `convergence_detector.py` | The stricter detector |
+| `rlm_ollama.py`, `rlm_advanced_detection.py` | The same tests on GPT-OSS 20B |
+| `phase3_interventions.py` | Interventions, and the comparison with a plain loop |
+| `phase4_validation.py` | Grid search over the threshold, number of rounds and temperature |
+| `phase5_advanced_research.py` | Reporting and scaling estimates, on sample inputs |
+| `*_results.txt`, `*_results*.json` | Saved outputs |
 
-# Phase 5: Advanced research framework
-python phase5_advanced_research.py
-```
+## License
 
-### Test with Local Ollama (GPT-OSS 20B)
-```bash
-# Ensure Ollama is running with the model loaded
-ollama run gpt-oss:20b
-
-# Run the Ollama-based RLM
-python rlm_ollama.py
-
-# Run advanced detection against the 20B model
-python rlm_advanced_detection.py
-```
-
----
-
-## 📊 Key Results
-
-### Optimal Configuration (Phase 4 Auto-Tuner)
-| Parameter | Value |
-|:----------|:------|
-| Similarity Threshold | `0.85` |
-| Max Iterations | `3` |
-| Temperature | `0.7` |
-| Quality Score | `0.885` |
-
-### Robustness
-- **100% success rate** on adversarial inputs (empty, vague, nonsensical prompts)
-
-### Scalability (Phase 5 Projections)
-| Scale | Users | Throughput | Latency | CPU Cores | RAM |
-|:------|:------|:-----------|:--------|:----------|:----|
-| 1x | 10 | 5 req/s | 200ms | 1 | 4 GB |
-| 10x | 100 | 50 req/s | 661ms | 16 | 40 GB |
-
-### Intervention Impact
-- Adaptive Depth Control saves **~20% compute** while maintaining output quality
-- Improvement over baseline: **+17.3%** convergence score
-
----
-
-## 🔬 Research Phases
-
-| Phase | Focus | Status |
-|:------|:------|:-------|
-| **Phase 1** | Baseline RLM + failure mode analysis | ✅ Complete |
-| **Phase 1.5** | Enhanced reflective prompts | ✅ Complete |
-| **Phase 2** | GPT-OSS 20B via Ollama API | ✅ Complete |
-| **Phase 2.5** | Advanced statistical detection | ✅ Complete |
-| **Phase 3** | Dynamic intervention strategies | ✅ Complete |
-| **Phase 4** | Validation & auto-optimization | ✅ Complete |
-| **Phase 5** | Meta-learning & publication readiness | ✅ Complete |
-
----
-
-## 🧠 Identified Failure Modes
-
-1. **Repetitive Degeneration** — Model regurgitates prompt format instead of refining content
-2. **Semantic Collapse** — Output devolves into meaningless tokens (hyphens, numbers)
-3. **Factual Drift** — Model gradually forgets original topic across iterations
-4. **Oscillation** — Large models alternate between different valid structures instead of converging
-
----
-
-## 📚 Publication
-
-Paper outline generated: ***"Adaptive Convergence Detection in Recursive Language Models"***
-
-Sections: Introduction → Methodology → Experiments → Discussion → Future Work
-
----
-
-## 📄 License
-
-This project is open source under the [MIT License](LICENSE).
-
----
-
-## 🙏 Acknowledgments
-
-- **Models Used**: GPT-2 (HuggingFace), GPT-OSS 20B (Ollama)
-- **Similarity**: all-MiniLM-L6-v2 (Sentence-Transformers)
-- **Frameworks**: PyTorch, Transformers, scikit-learn, SciPy
+[MIT](LICENSE)
